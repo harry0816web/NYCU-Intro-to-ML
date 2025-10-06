@@ -1,0 +1,177 @@
+\documentclass{extarticle}
+\usepackage[a4paper,margin=1in]{geometry}
+\usepackage{fancyhdr}
+\usepackage{tabularx}
+\usepackage{graphicx}
+\usepackage{subcaption}
+\usepackage{amsmath}
+\usepackage{amssymb} 
+\usepackage{hyperref}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{float}
+\usepackage{enumitem}
+\usepackage{titlesec}
+
+% ---------- Listings ----------
+\definecolor{dark_green}{RGB}{0,128,0}
+\lstset{
+    language=Python,
+    basicstyle=\footnotesize\ttfamily,
+    keywordstyle=\color{blue},
+    commentstyle=\color{dark_green},
+    stringstyle=\color{red},
+    breaklines=true,
+    frame=single
+}
+
+% ---------- Section formatting ----------
+\titleformat{\section}{\Large\bfseries}{\thesection}{1em}{}
+\titleformat{\subsection}{\large\bfseries}{\thesubsection}{0.75em}{}
+\titleformat{\subsubsection}{\normalsize\bfseries}{\thesubsubsection}{0.5em}{}
+
+% ---------- Header ----------
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{Group 1}
+\fancyhead[C]{Intro to Machine Learning}
+\fancyhead[R]{HW3: Time-Series Stacking}
+\cfoot{\thepage}
+
+\begin{document}
+
+\title{\textbf{Hw3 — Out-Of-Fold Stacking for Time-Series Regression}}
+\author{Group 1}
+\date{\today}
+\maketitle
+
+% ==============================
+\section{Overview \& Objectives}
+We built a regressor model that predicts a future 7-day mean of dengue cases 
+from historical features. To reach better performance, we also use the idea of stacking, which is done via combining multiple diverse base models and training a meta-learner on their out-of-fold predictions. This avoids data leakage, overfitting, and usually outperforms any single model.
+
+% ==============================
+\section{Dataset \& Problem Framing}
+
+\subsection{Data Type}
+Time-ordered tabular data (rows are timestamps; columns are engineered features from past windows; learn target is a future value).
+
+\subsection{Learn Target}
+A forward-looking signal (e.g., 7-day-ahead mean). Because the label uses future information relative to a row's timestamp, careless CV may leak.
+
+\subsection{Features}
+\begin{itemize}[leftmargin=1.5em]
+    \item \textbf{Lagged signals:} cases at t-1, t-7, t-14, t-28; city-wise lags aligned to avoid leakage.
+    \item \textbf{Rolling aggregates:} city-wise rolling mean/sum over 7 and 14 days.
+    \item \textbf{Calendar seasonality:} weekday, month, day-of-year, plus yearly sin/cos cycles.
+    \item \textbf{Composition and ratios:} serotype counts (wide features) and imported-case ratio.
+    \item \textbf{City encoding:} one-hot per city.
+\end{itemize}
+
+\noindent
+\textbf{Splits:}
+\begin{itemize}[leftmargin=1.5em]
+    \item Training set: data up to and including 2021
+    \item Validation set: last 1000 rows of training set
+    \item Test set: data between 2022–2025
+\end{itemize}
+
+% ==============================
+\section{Main Method Used: Stacking with OOF \& TimeSeriesSplit}
+
+\subsection{Why Stacking?}
+Single models might not win everywhere. Thus, our code intentionally mixes complementary inductive biases:
+
+\subsubsection*{Linear family — Lasso, ElasticNet, BayesianRidge (with StandardScaler):}
+Capture global, mostly linear structure with built-in regularization (L1/L2). Lasso/ENet perform implicit feature selection; BayesianRidge adds probabilistic shrinkage. They're stable and low-variance but miss sharp nonlinear thresholds. \\[4pt]
+
+\subsubsection*{Kernel methods — KernelRidge (polynomial, degree=2):}
+Inject smooth quadratic interactions without manual feature crosses. Great for gentle curvature. \\[4pt]
+
+\subsubsection*{Support Vector Regression — SVR (RBF, with StandardScaler):}
+Models smooth local nonlinearities with a margin-based objective; complements trees' piecewise behavior. \\[4pt]
+
+\subsubsection*{Tree ensembles — GradientBoostingRegressor, XGBRegressor, LGBMRegressor, CatBoost, RandomForest, ExtraTrees:}
+Excel at nonlinear interactions and thresholds. We configure them in a more conservative way (shallower depth, regularization, sub/col sampling) to keep OOF behavior honest. RF/ET can already provide robust, low-variance baselines with different randomness (bagging vs randomized splits). \\[6pt]
+
+After these, a \textbf{meta-learner (RidgeCV behind a StandardScaler)} learns how to weight these heterogeneous predictors to yield the final result. Crucially, we set \texttt{passthrough=True}, so the meta-learner doesn't only see base predictions—it also sees the original feature vector X, allowing it to correct systematic biases left by base models.
+
+\subsection{Out-Of-Fold Predictions with TimeSeriesSplit}
+To prevent the meta-learner from being misled by overfitted base models, we use cross-validation (here, specifically using TimeSeriesSplit) so that each base model is evaluated by the meta learner only on data it has never seen during training. We also set \textbf{gap = 7} to insert a one-week buffer between the training and validation windows, ensuring no “near-boundary” overlap between features and labels. The meta-learner then learns its own weights based on these out-of-fold predictions, reflecting each base model's true generalization ability. Additionally, enabling \texttt{passthrough=True} allows the meta-learner to access both base-model outputs and original features, which we found further improves prediction accuracy.
+
+% ==============================
+\section{Detailed Introduction to the Models}
+
+\subsection{Linear \& Kernel Family}
+\textbf{Lasso:} Strong L1 sparsity encourages feature selection and robustifies against noisy inputs; great for high-dimensional but mostly linear structure. \\[4pt]
+\textbf{Elastic Net:} Mixes L1 and L2 regularization to balance sparsity and stability; often outperforms pure L1 when features are correlated. \\[4pt]
+\textbf{Bayesian Ridge:} A probabilistic linear model with automatic shrinkage; tends to be well-calibrated and stable, useful when signal-to-noise varies across folds. \\[4pt]
+\textbf{Kernel Ridge (polynomial):} Injects second-order interactions via a poly kernel without exploding feature count; good when mild nonlinearity interacts with global trends. \\[6pt]
+Linear models capture global, smooth relationships and are resistant to overfit with proper regularization. Kernel Ridge adds controlled nonlinearity also. They often produce low-variance predictions that can anchor the ensemble.
+
+\subsection{Support Vector Regression}
+\textbf{SVR (RBF):} A strong margin-based regressor capturing smooth nonlinearities with an RBF kernel; sensitive to scaling (hence we need the scaler) and good at modeling local curvature. \\
+It complements trees by offering smooth nonlinear decision functions (trees are piecewise-constant).
+
+\subsection{Tree Ensembles \& Boosted Trees}
+\textbf{Gradient Boosting Regressor:} Classical GBM with Huber loss for outlier robustness; conservative depth helps reduce variance. \\[4pt]
+\textbf{XGBoost Regressor:} Tuned for strong regularization and stochasticity to prevent overfitting; used shallower depth to ensure generalization. \\[4pt]
+\textbf{LightGBM (CPU):} Small num\_leaves and feature/bagging fractions are the main characteristics of LightGBM; we also stick to CPU for stability/portability across environments. \\[4pt]
+\textbf{CatBoost (CPU):} CatBoost brings ordered boosting and strong defaults; depth 4 with L2 keeps it conservative. \\[4pt]
+\textbf{Random Forest Regressor:} High-bias/low-variance forest that's robust to noise and provides stable baseline structure. \\[4pt]
+\textbf{Extra Trees Regressor:} Uses randomized splits, increasing bias but often reducing correlation with RF/GBMs—great for stacking. \\[6pt]
+Tree ensembles capture nonlinear interactions, threshold effects, and heteroskedasticity that linear/kernel models cannot capture. We purposely tune them to the conservative side (shallow depths, regularization, sub/col sampling) to keep OOF behavior honest.
+
+\subsection{Why This Set Stacks Well}
+\begin{itemize}[leftmargin=1.5em]
+    \item Different inductive biases: linear (global trends), kernels/SVR (smooth local curvature), GBMs (sparse nonlinear interactions), RF/ET (bagged piecewise models).
+    \item Different regularizers: L1/L2 (Lasso/ENet/BayesRidge), margin \& kernels (SVR/KRR), structural/implicit (trees).
+    \item Different randomness sources: bagging, column subsampling, randomized splits (ET), learning-rate schedules.
+    \item Hardware mix chosen for stability: XGBoost uses gpu\_hist (fast where supported), while LightGBM \& CatBoost are pinned to CPU to avoid environment-specific CUDA issues.
+\end{itemize}
+
+\subsection{Meta-Learner}
+We use \textbf{RidgeCV} as our meta model for two reasons: \\[6pt]
+\begin{itemize}[leftmargin=1.5em]
+    \item \textbf{Better interpretation.} RidgeCV is a linear regressor, so each coefficient directly reflects how much the meta-learner “trusts” that base model. This makes the stacking decision transparent and interpretable. \\[4pt]
+    \item \textbf{Prevent overfitting by adding L2 regularization.} RidgeCV performs internal cross-validation to automatically select the optimal regularization strength ($\alpha$). This helps balance bias and variance, stabilizing the meta-learner and improving generalization.
+\end{itemize}
+
+% ==============================
+\section{Training}
+Training proceeds in several stages:  
+\subsection{Training the Base Models \& Generating OOF Predictions}
+Each base model generates OOF predictions using a TimeSeriesSplit cross-validation scheme. \\
+For each model, split the training data into k-fold by TimeSeriesSplit.  
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.5\linewidth]{timeseriessplit.png}
+    \caption{TimeSeriesSplit}
+    \label{fig:placeholder}
+\end{figure}
+
+\url{https://blog.csdn.net/qq_34229228/article/details/115228067} \\[4pt]
+Every base model uses 1$\sim$i folds for training and the $\{i+1\}$ fold for validation, and generates OOF prediction. Concatenate those OOF predictions of each base model as the input feature for the meta model. \\[6pt]
+\subsection{Training the Meta-Learner}
+Then the meta-learner is trained on these OOF predictions and the original features (\texttt{Passthrough=True}) to learn adaptive weights across models. \\[6pt]
+\subsection{Retraining the Base Models}
+After learning the weights for each model, we retrained those base models again with full training data.
+
+% ==============================
+\section{Improvements We Made During the Project}
+\begin{itemize}[leftmargin=1.5em]
+    \item \textbf{Replaced a single MLP Regressor with a stacking ensemble.} Moving from one MLP to a stacking ensemble of diverse bases (linear, kernel, and tree models) notably reduced prediction variance and improved stability across regimes, especially around unseen transitions where single models tend to overfit or drift. \\[6pt]
+    \item \textbf{Passthrough to correct residual bias.} We added a passthrough option so the meta-learner (RidgeCV) can see not only base predictions but also the original feature vector. When enabled with proper regularization, this lets the meta correct systematic biases shared by multiple bases, yielding smoother and better-calibrated predictions. \\[6pt]
+    \item \textbf{Cross-validation with TimeSeriesSplit (and gap).} By using TimeSeriesSplit with a look-ahead gap, we can eliminate temporal leakage and also perform cross-validation. This produces an honest estimate of generalization error and aligns training/validation with real deployment (predicting the future from the past). \\[6pt]
+\end{itemize}
+These changes make the framework more robust and generalizable: lower variance than a single MLP, improved calibration through passthrough, and leakage-free evaluation via time-aware CV.
+
+% ==============================
+\section{Limitations \& Future Work}
+\begin{itemize}[leftmargin=1.5em]
+    \item \textbf{Data distribution drift:} if the data distribution shifts, a static meta can stale; then, we shall consider rolling re-training or time-weighted CV.
+    \item \textbf{Feature stability:} automated feature selection with nested CV to reduce noise features.
+    \item \textbf{Meta capacity:} try a sparse meta (L1) to down-weight redundant bases, or a GBM meta with care (risk of overfit).
+\end{itemize}
+
+\end{document}
