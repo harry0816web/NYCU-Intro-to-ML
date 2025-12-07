@@ -155,7 +155,6 @@ def train_and_report(
     criterion: nn.Module,
     train_loader: torch.utils.data.DataLoader,
     val_loader: torch.utils.data.DataLoader,
-    test_loader: torch.utils.data.DataLoader,
     device: str,
     epochs: int,
     save_path: str,
@@ -188,11 +187,6 @@ def train_and_report(
     curves_path = os.path.splitext(save_path)[0] + f"_{name}_curves.png"
     plot_learning_curves(history, curves_path)
 
-    print(f"Loading best {name} model for testing...")
-    load_checkpoint(save_path, model)
-    test_loss, test_acc = evaluate(model, test_loader, criterion, device)
-    print(f"{name} Final Test Accuracy: {test_acc*100:.2f}%")
-
-    y_true, y_pred = collect_preds(model, test_loader, device)
+    y_true, y_pred = collect_preds(model, val_loader, device)
     cm_path = os.path.splitext(save_path)[0] + f"_{name}_confusion.png"
     plot_confusion(y_true, y_pred, class_names, cm_path)
