@@ -36,6 +36,9 @@ class GTZANMelDataset(Dataset):
             file_list = glob.glob(os.path.join(genre_dir, "*.wav"))
             
             for file_path in file_list:
+                if "jazz.00054.wav" in file_path:
+                    # Skip known corrupted file
+                    continue
                 try:
                     label = self.class_to_idx[genre]
                     segs = self._load_and_segment(file_path)

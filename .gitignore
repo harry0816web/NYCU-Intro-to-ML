@@ -1,3 +1,5 @@
 Hw1/MNIST/
 Hw3/dengue*
 Final_Project/data/
+**/__pycache__/
+*.pyc
