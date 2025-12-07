@@ -70,7 +70,27 @@ def main():
         model = CNNBaseline(n_mels=128, n_classes=len(class_names)).to(device)
         optimizer = torch.optim.Adam(model.parameters(), lr=args.lr)
         criterion = nn.CrossEntropyLoss()
-        utils.train_and_report(model, optimizer, criterion, train_loader, val_loader, device, args.epochs, args.save_path, "cnn", class_names)
+        utils.train_and_report(model, optimizer, criterion, train_loader, val_loader, test_loader, device, args.epochs, args.save_path, "cnn", class_names)
 
+    elif args.mode == "train_crnn":
+        print("=== Training CRNN Classifier ===")
+        model = CRNN(n_mels=128, n_classes=len(class_names)).to(device)
+        optimizer = torch.optim.Adam(model.parameters(), lr=args.lr)
+        criterion = nn.CrossEntropyLoss()
+        utils.train_and_report(model, optimizer, criterion, train_loader, val_loader, test_loader, device, args.epochs, args.save_path, "crnn", class_names)
+
+    elif args.mode == "train_knn":
+        print("K-NN mode still delegates to trainer; no curves/confusion here.")
+        from trainers import knn_trainer
+        knn_trainer.train(args, train_loader, val_loader, test_loader, device)
+    elif args.mode == "train_rf":
+        # For RF, we need to use the CSV dataset
+        # We override the loader creation here because it uses a different dataset class
+        train_loader, val_loader = get_dataloaders(
+            args.data_root, 
+            dataset_cls=rf_trainer.GTZANFeaturesDataset, 
+            batch_size=args.batch_size
+        )
+        rf_trainer.train(args, train_loader, val_loader, device)
 if __name__ == "__main__":
     main()
