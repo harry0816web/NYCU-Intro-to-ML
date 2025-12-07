@@ -1,129 +1,90 @@
 import argparse
-import inspect
 import os
-
 import torch
-from torch import nn, optim
-from torch.utils.data import DataLoader, random_split
-import torchaudio
-
-from data import GTZANKaggle, download_gtzan_if_missing
-import model as model_module
-from utils import (
-    evaluate,
-    get_device,
-    save_checkpoint,
-    set_seed,
-    train_one_epoch,
-)
-
-
-def parse_args():
-    parser = argparse.ArgumentParser(description="Train audio genre models on GTZAN.")
-    parser.add_argument("--model", type=str, default="CNNBaseline", help="Model class name defined in model.py")
-    parser.add_argument("--batch-size", type=int, default=32)
-    parser.add_argument("--epochs", type=int, default=10)
-    parser.add_argument("--lr", type=float, default=1e-3)
-    parser.add_argument("--weight-decay", type=float, default=1e-4)
-    parser.add_argument("--val-split", type=float, default=0.1)
-    parser.add_argument("--test-split", type=float, default=0.1)
-    parser.add_argument("--seed", type=int, default=42)
-    parser.add_argument("--num-workers", type=int, default=2)
-    parser.add_argument("--checkpoint", type=str, default="checkpoints/best.pt")
-    parser.add_argument("--sample-rate", type=int, default=22050)
-    parser.add_argument("--n-mels", type=int, default=64)
-    return parser.parse_args()
-
-
-def build_transform(sample_rate: int, n_mels: int):
-    mel = torchaudio.transforms.MelSpectrogram(
-        sample_rate=sample_rate,
-        n_fft=1024,
-        hop_length=512,
-        n_mels=n_mels,
-    )
-    to_db = torchaudio.transforms.AmplitudeToDB()
-
-    def transform(waveform: torch.Tensor) -> torch.Tensor:
-        return to_db(mel(waveform))
-
-    return transform
-
-
-def create_model(model_name: str, n_classes: int, n_mels: int):
-    if not hasattr(model_module, model_name):
-        raise ValueError(f"Model {model_name} not found in model.py")
-    model_cls = getattr(model_module, model_name)
-    kwargs = {}
-    sig = inspect.signature(model_cls)
-    if "n_classes" in sig.parameters:
-        kwargs["n_classes"] = n_classes
-    elif "num_classes" in sig.parameters:
-        kwargs["num_classes"] = n_classes
-    if "n_mels" in sig.parameters:
-        kwargs["n_mels"] = n_mels
-    return model_cls(**kwargs)
-
-
-def split_dataset(dataset, val_split: float, test_split: float, seed: int):
-    total = len(dataset)
-    val_size = int(total * val_split)
-    test_size = int(total * test_split)
-    train_size = total - val_size - test_size
-    if train_size <= 0:
-        raise ValueError("Train split too small; adjust val/test ratios.")
-    generator = torch.Generator().manual_seed(seed)
-    return random_split(dataset, [train_size, val_size, test_size], generator=generator)
-
-
-def make_loaders(dataset, args):
-    splits = split_dataset(dataset, args.val_split, args.test_split, args.seed)
-    train_set, val_set, test_set = splits
-    return (
-        DataLoader(train_set, batch_size=args.batch_size, shuffle=True, num_workers=args.num_workers),
-        DataLoader(val_set, batch_size=args.batch_size, shuffle=False, num_workers=args.num_workers),
-        DataLoader(test_set, batch_size=args.batch_size, shuffle=False, num_workers=args.num_workers),
-    )
-
-
-def ensure_checkpoint_dir(path: str) -> None:
-    directory = os.path.dirname(path)
-    if directory and not os.path.exists(directory):
-        os.makedirs(directory, exist_ok=True)
-
+import torch.nn as nn
+from dataset import get_dataloaders
+from models.ae_transformer import FrameAutoencoder, MusicTransformerClassifier, EndToEndMusicTransformer
+from trainers.ae_pretrainer import train_autoencoder_epoch
+import utils
 
 def main():
-    args = parse_args()
-    set_seed(args.seed)
-    device = get_device()
+    parser = argparse.ArgumentParser(description="Music Genre Classification")
+    parser.add_argument("--mode", type=str, required=True, choices=["pretrain_ae", "train_classifier"], help="Mode: pretrain_ae or train_classifier")
+    parser.add_argument("--data_root", type=str, default='./data/Data/genres_original', help="Path to dataset")
+    parser.add_argument("--batch_size", type=int, default=32, help="Batch size")
+    parser.add_argument("--epochs", type=int, default=20, help="Number of epochs")
+    parser.add_argument("--lr", type=float, default=1e-4, help="Learning rate")
+    parser.add_argument("--ae_path", type=str, default="ae_pretrained.pth", help="Path to pretrained AE weights")
+    parser.add_argument("--save_path", type=str, default="best_model.pth", help="Path to save best model")
+    
+    args = parser.parse_args()
+    
+    utils.set_seed(42)
+    device = utils.get_device()
+    print(f"Using device: {device}")
+    
+    if not os.path.exists(args.data_root):
+        print(f"Data directory not found at {args.data_root}. Please download GTZAN dataset first.")
+        return
 
-    download_gtzan_if_missing()
-    transform = build_transform(args.sample_rate, args.n_mels)
-    dataset = GTZANKaggle(target_sample_rate=args.sample_rate, transform=transform)
-
-    train_loader, val_loader, test_loader = make_loaders(dataset, args)
-    n_classes = len(dataset.classes)
-
-    model = create_model(args.model, n_classes=n_classes, n_mels=args.n_mels).to(device)
-    criterion = nn.CrossEntropyLoss()
-    optimizer = optim.Adam(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
-
-    best_val_acc = 0.0
-    ensure_checkpoint_dir(args.checkpoint)
-
-    for epoch in range(1, args.epochs + 1):
-        train_loss, train_acc = train_one_epoch(model, train_loader, optimizer, criterion, device)
-        val_loss, val_acc = evaluate(model, val_loader, criterion, device)
-
-        print(f"Epoch {epoch:02d} | train loss {train_loss:.4f} acc {train_acc:.3f} | val loss {val_loss:.4f} acc {val_acc:.3f}")
-
-        if val_acc > best_val_acc:
-            best_val_acc = val_acc
-            save_checkpoint(args.checkpoint, model, optimizer, epoch, val_acc=val_acc)
-
-    test_loss, test_acc = evaluate(model, test_loader, criterion, device)
-    print(f"Test loss {test_loss:.4f} acc {test_acc:.3f}")
-
+    train_loader, val_loader, test_loader = get_dataloaders(args.data_root, batch_size=args.batch_size)
+    
+    if args.mode == "pretrain_ae":
+        print("=== Pretraining Autoencoder ===")
+        ae = FrameAutoencoder(input_dim=128, latent_dim=64).to(device)
+        optimizer = torch.optim.Adam(ae.parameters(), lr=1e-3) # AE usually needs higher LR
+        criterion = nn.MSELoss()
+        
+        for epoch in range(args.epochs):
+            loss = train_autoencoder_epoch(ae, train_loader, device, optimizer, criterion)
+            print(f"Epoch {epoch+1}/{args.epochs}, Loss: {loss:.4f}")
+            
+        torch.save(ae.state_dict(), args.ae_path)
+        print(f"Autoencoder saved to {args.ae_path}")
+        
+    elif args.mode == "train_classifier":
+        print("=== Training Transformer Classifier ===")
+        # Load AE
+        ae = FrameAutoencoder(input_dim=128, latent_dim=64).to(device)
+        if os.path.exists(args.ae_path):
+            ae.load_state_dict(torch.load(args.ae_path, map_location=device))
+            print(f"Loaded AE weights from {args.ae_path}")
+        else:
+            print(f"Warning: AE weights not found at {args.ae_path}. Using random weights (not recommended).")
+        
+        # Freeze AE
+        for p in ae.parameters():
+            p.requires_grad = False
+            
+        # Init Transformer
+        transformer = MusicTransformerClassifier(latent_dim=64, n_classes=10).to(device)
+        
+        # Wrap into End-to-End model
+        model = EndToEndMusicTransformer(ae, transformer).to(device)
+        
+        optimizer = torch.optim.Adam(model.transformer.parameters(), lr=args.lr)
+        criterion = nn.CrossEntropyLoss()
+        
+        best_val_acc = 0.0
+        
+        for epoch in range(args.epochs):
+            train_loss, train_acc = utils.train_one_epoch(model, train_loader, optimizer, criterion, device)
+            val_loss, val_acc = utils.evaluate(model, val_loader, criterion, device)
+            
+            print(f"Epoch {epoch+1}/{args.epochs} | Train Loss: {train_loss:.4f} Acc: {train_acc*100:.2f}% | Val Loss: {val_loss:.4f} Acc: {val_acc*100:.2f}%")
+            
+            if val_acc > best_val_acc:
+                best_val_acc = val_acc
+                utils.save_checkpoint(args.save_path, model, optimizer, epoch, val_acc=val_acc)
+                print(f"  --> New best model saved! (Val Acc: {val_acc*100:.2f}%)")
+                
+        # Final Test
+        print("Loading best model for testing...")
+        checkpoint = utils.load_checkpoint(args.save_path, model)
+        print(f"Loaded model from epoch {checkpoint['epoch']} with Val Acc: {checkpoint.get('val_acc', 0)*100:.2f}%")
+        
+        test_loss, test_acc = utils.evaluate(model, test_loader, criterion, device)
+        print(f"Final Test Accuracy: {test_acc*100:.2f}%")
 
 if __name__ == "__main__":
     main()
