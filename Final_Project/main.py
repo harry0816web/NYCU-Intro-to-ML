@@ -9,11 +9,12 @@ from models.ae import FrameAutoencoder
 from models.transformer import MusicTransformerClassifier, EndToEndMusicTransformer
 from models.transformer_attn import TransformerSelfAttention
 from models.cnn import CNNBaseline
+from models.crnn import CRNN
 from trainers.ae_trainer import train_autoencoder_epoch
 
 def main():
     parser = argparse.ArgumentParser(description="Music Genre Classification")
-    parser.add_argument("--mode", type=str, required=True, choices=["pretrain_ae", "train_transformer", "train_knn", "train_transformer_attn", "train_cnn"], help="Mode: pretrain_ae, train_transformer, train_knn, train_transformer_attn, or train_cnn")
+    parser.add_argument("--mode", type=str, required=True, choices=["pretrain_ae", "train_transformer", "train_knn", "train_transformer_attn", "train_cnn", "train_crnn"], help="Mode: pretrain_ae, train_transformer, train_knn, train_transformer_attn, train_cnn, or train_crnn")
     parser.add_argument("--data_root", type=str, default='./data/Data/genres_original', help="Path to dataset")
     parser.add_argument("--batch_size", type=int, default=32, help="Batch size")
     parser.add_argument("--epochs", type=int, default=20, help="Number of epochs")
@@ -80,6 +81,13 @@ def main():
         optimizer = torch.optim.Adam(model.parameters(), lr=args.lr)
         criterion = nn.CrossEntropyLoss()
         utils.train_and_report(model, optimizer, criterion, train_loader, val_loader, test_loader, device, args.epochs, args.save_path, "cnn", class_names)
+
+    elif args.mode == "train_crnn":
+        print("=== Training CRNN Classifier ===")
+        model = CRNN(n_mels=128, n_classes=len(class_names)).to(device)
+        optimizer = torch.optim.Adam(model.parameters(), lr=args.lr)
+        criterion = nn.CrossEntropyLoss()
+        utils.train_and_report(model, optimizer, criterion, train_loader, val_loader, test_loader, device, args.epochs, args.save_path, "crnn", class_names)
 
     elif args.mode == "train_knn":
         print("K-NN mode still delegates to trainer; no curves/confusion here.")
