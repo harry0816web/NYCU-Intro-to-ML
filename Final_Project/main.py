@@ -14,11 +14,12 @@ def main():
     parser.add_argument("--ae_path", type=str, default="ae_pretrained.pth", help="Path to pretrained AE weights")
     parser.add_argument("--save_path", type=str, default="best_model.pth", help="Path to save best model")
     parser.add_argument("--n_neighbors", type=int, default=5, help="Number of neighbors for K-NN")
+    parser.add_argument("--gpu_id", type=int, default=None, help="GPU ID to use (e.g., 0, 1). Default is None (use first available or CPU)")
     
     args = parser.parse_args()
     
     utils.set_seed(42)
-    device = utils.get_device()
+    device = utils.get_device(args.gpu_id)
     print(f"Using device: {device}")
     
     if not os.path.exists(args.data_root):
