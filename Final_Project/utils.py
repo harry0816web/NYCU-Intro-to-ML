@@ -1,5 +1,6 @@
 import torch
 from torch import nn
+from typing import Optional, Tuple
 
 
 def set_seed(seed: int = 42) -> None:
@@ -8,11 +9,15 @@ def set_seed(seed: int = 42) -> None:
         torch.cuda.manual_seed_all(seed)
 
 
-def get_device() -> str:
-    return "cuda" if torch.cuda.is_available() else "cpu"
+def get_device(gpu_id: Optional[int] = None) -> str:
+    if torch.cuda.is_available():
+        if gpu_id is not None:
+            return f"cuda:{gpu_id}"
+        return "cuda"
+    return "cpu"
 
 
-def _accuracy_from_logits(logits: torch.Tensor, targets: torch.Tensor) -> tuple[int, int]:
+def _accuracy_from_logits(logits: torch.Tensor, targets: torch.Tensor) -> Tuple[int, int]:
     preds = logits.argmax(dim=1)
     correct = (preds == targets).sum().item()
     total = targets.size(0)
@@ -25,7 +30,7 @@ def train_one_epoch(
     optimizer: torch.optim.Optimizer,
     criterion: nn.Module,
     device: str,
-) -> tuple[float, float]:
+) -> Tuple[float, float]:
     model.train()
     total_loss, total_correct, total = 0.0, 0, 0
     for xb, yb in loader:
@@ -53,7 +58,7 @@ def evaluate(
     loader: torch.utils.data.DataLoader,
     criterion: nn.Module,
     device: str,
-) -> tuple[float, float]:
+) -> Tuple[float, float]:
     model.eval()
     total_loss, total_correct, total = 0.0, 0, 0
     for xb, yb in loader:
@@ -82,7 +87,7 @@ def save_checkpoint(path: str, model: nn.Module, optimizer: torch.optim.Optimize
     torch.save(payload, path)
 
 
-def load_checkpoint(path: str, model: nn.Module, optimizer: torch.optim.Optimizer | None = None, map_location=None) -> dict:
+def load_checkpoint(path: str, model: nn.Module, optimizer: Optional[torch.optim.Optimizer] = None, map_location=None) -> dict:
     checkpoint = torch.load(path, map_location=map_location)
     model.load_state_dict(checkpoint["model_state"])
     if optimizer and "optimizer_state" in checkpoint:

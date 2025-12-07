@@ -3,7 +3,7 @@ import glob
 import torch
 import torchaudio
 import torch.nn as nn
-from torch.utils.data import Dataset, DataLoader
+from torch.utils.data import Dataset, DataLoader, random_split
 from torch.nn.utils.rnn import pad_sequence
 
 class GTZANMelDataset(Dataset):
@@ -81,7 +81,7 @@ class GTZANMelDataset(Dataset):
     def __getitem__(self, idx):
         return self.segments[idx]
 
-def collate_fn(batch):
+def mel_collate_fn(batch):
     # batch is list of (spec, label)
     specs, labels = zip(*batch)
     # specs: list of [T, n_mels]
@@ -90,8 +90,59 @@ def collate_fn(batch):
     labels = torch.tensor(labels, dtype=torch.long)
     return specs_padded, labels
 
-def get_dataloaders(root_dir, batch_size=32, split_ratio=(0.8, 0.1, 0.1)):
-    dataset = GTZANMelDataset(root_dir)
+def download_gtzan_if_missing(download_path='./data'):
+    """
+    Downloads GTZAN from Kaggle automatically if not present.
+    """
+    from kaggle.api.kaggle_api_extended import KaggleApi
+    
+    # The Kaggle dataset extracts into this specific subfolder structure
+    target_folder = os.path.join(download_path, 'Data', 'genres_original')
+    
+    if os.path.exists(target_folder):
+        print(f"✅ Data found at {target_folder}.")
+        return
+
+    print("⬇️  Data not found. Starting download from Kaggle...")
+    
+    try:
+        api = KaggleApi()
+        api.authenticate()
+    except OSError:
+        raise RuntimeError("❌ Authentication failed. Ensure 'kaggle.json' is in ~/.kaggle/ or env vars are set.")
+
+    if not os.path.exists(download_path):
+        os.makedirs(download_path)
+
+    try:
+        # This specific dataset ID extracts as Data/genres_original/...
+        api.dataset_download_files(
+            'andradaolteanu/gtzan-dataset-music-genre-classification',
+            path=download_path,
+            unzip=True
+        )
+        print("✅ Download and extraction complete!")
+    except Exception as e:
+        print(f"❌ Download failed: {e}")
+
+def get_dataloaders(root_dir, dataset_cls=GTZANMelDataset, collate_fn=mel_collate_fn, batch_size=32, split_ratio=(0.8, 0.1, 0.1), **dataset_kwargs):
+    # Check if we need to download based on root_dir parent
+    # Assuming root_dir is like .../Data/genres_original
+    # We can try to infer the download path or just rely on the user calling download separately.
+    # But to be safe, let's just check if root_dir exists.
+    if not os.path.exists(root_dir):
+        # Try to download to a default location if root_dir looks like the default one
+        # or just warn.
+        # Let's try to download to './data' if the path contains 'data'
+        print(f"⚠️ Directory {root_dir} does not exist.")
+        # Heuristic: if root_dir is relative and starts with ./data, try downloading
+        if 'data' in root_dir:
+             download_base = root_dir.split('Data')[0] # simple heuristic
+             if not download_base: download_base = './data'
+             print(f"Attempting to download to {download_base}...")
+             download_gtzan_if_missing(download_base)
+    
+    dataset = dataset_cls(root_dir, **dataset_kwargs)
     
     total_size = len(dataset)
     train_size = int(total_size * split_ratio[0])
@@ -102,7 +153,7 @@ def get_dataloaders(root_dir, batch_size=32, split_ratio=(0.8, 0.1, 0.1)):
     if train_size + val_size + test_size != total_size:
         train_size = total_size - val_size - test_size
 
-    train_set, val_set, test_set = torch.utils.data.random_split(
+    train_set, val_set, test_set = random_split(
         dataset, [train_size, val_size, test_size]
     )
     

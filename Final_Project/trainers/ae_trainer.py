@@ -1,6 +1,7 @@
 import torch
 import torch.nn as nn
 from tqdm import tqdm
+from models.ae import FrameAutoencoder
 
 def train_autoencoder_epoch(model, train_loader, device, optimizer, criterion):
     model.train()
@@ -21,3 +22,16 @@ def train_autoencoder_epoch(model, train_loader, device, optimizer, criterion):
         total_loss += loss.item()
         
     return total_loss / len(train_loader)
+
+def train(args, train_loader, device):
+    print("=== Pretraining Autoencoder ===")
+    ae = FrameAutoencoder(input_dim=128, latent_dim=64).to(device)
+    optimizer = torch.optim.Adam(ae.parameters(), lr=1e-3)
+    criterion = nn.MSELoss()
+    
+    for epoch in range(args.epochs):
+        loss = train_autoencoder_epoch(ae, train_loader, device, optimizer, criterion)
+        print(f"Epoch {epoch+1}/{args.epochs}, Loss: {loss:.4f}")
+        
+    torch.save(ae.state_dict(), args.ae_path)
+    print(f"Autoencoder saved to {args.ae_path}")
