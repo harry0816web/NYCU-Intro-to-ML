@@ -2,11 +2,11 @@ import argparse
 import os
 import utils
 from dataset import get_dataloaders
-from trainers import ae_trainer, transformer_trainer, knn_trainer, transformer_attn_trainer
+from trainers import ae_trainer, transformer_trainer, knn_trainer, transformer_attn_trainer, cnn_trainer
 
 def main():
     parser = argparse.ArgumentParser(description="Music Genre Classification")
-    parser.add_argument("--mode", type=str, required=True, choices=["pretrain_ae", "train_transformer", "train_knn", "train_transformer_attn"], help="Mode: pretrain_ae, train_transformer, train_knn, or train_transformer_attn")
+    parser.add_argument("--mode", type=str, required=True, choices=["pretrain_ae", "train_transformer", "train_knn", "train_transformer_attn", "train_cnn"], help="Mode: pretrain_ae, train_transformer, train_knn, train_transformer_attn, or train_cnn")
     parser.add_argument("--data_root", type=str, default='./data/Data/genres_original', help="Path to dataset")
     parser.add_argument("--batch_size", type=int, default=32, help="Batch size")
     parser.add_argument("--epochs", type=int, default=20, help="Number of epochs")
@@ -39,6 +39,9 @@ def main():
 
     elif args.mode == "train_transformer_attn":
         transformer_attn_trainer.train(args, train_loader, val_loader, test_loader, device)
+    
+    elif args.mode == "train_cnn":
+        cnn_trainer.train(args, train_loader, val_loader, test_loader, device)
 
 if __name__ == "__main__":
     main()
