@@ -14,11 +14,11 @@ class FrameAutoencoder(nn.Module):
             nn.ReLU(),
             nn.Linear(128, input_dim)
         )
-        
-    def encode(self, x):
-        return self.encoder(x)
     
     def forward(self, x):
         z = self.encoder(x)
         recon = self.decoder(z)
         return recon, z
+        
+    def encode(self, x):
+        return self.encoder(x)

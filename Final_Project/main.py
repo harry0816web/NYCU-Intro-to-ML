@@ -9,11 +9,12 @@ from models.ae import FrameAutoencoder
 from models.transformer import MusicTransformerClassifier, EndToEndMusicTransformer
 from models.transformer_attn import TransformerSelfAttention
 from models.cnn import CNNBaseline
-from trainers.ae_trainer import train_autoencoder_epoch
+from trainers.ae_trainer import train_autoencoder
+from trainers.knn_trainer import fit_knn
 
 def main():
     parser = argparse.ArgumentParser(description="Music Genre Classification")
-    parser.add_argument("--mode", type=str, required=True, choices=["pretrain_ae", "train_transformer", "train_knn", "train_transformer_attn", "train_cnn"], help="Mode: pretrain_ae, train_transformer, train_knn, train_transformer_attn, or train_cnn")
+    parser.add_argument("--mode", type=str, required=True, choices=["pretrain_ae", "train_transformer", "fit_knn", "train_transformer_attn", "train_cnn"], help="Mode: pretrain_ae, train_transformer, fit_knn, train_transformer_attn, or train_cnn")
     parser.add_argument("--data_root", type=str, default='./data/Data/genres_original', help="Path to dataset")
     parser.add_argument("--batch_size", type=int, default=32, help="Batch size")
     parser.add_argument("--epochs", type=int, default=20, help="Number of epochs")
@@ -33,25 +34,19 @@ def main():
         print(f"Data directory not found at {args.data_root}. Please download GTZAN dataset first.")
         return
 
-    train_loader, val_loader, test_loader = get_dataloaders(args.data_root, batch_size=args.batch_size)
+    train_loader, val_loader = get_dataloaders(args.data_root, batch_size=args.batch_size)
     
     # Helper: class names from dataset
     base_dataset = getattr(train_loader.dataset, "dataset", train_loader.dataset)
     class_names = getattr(base_dataset, "genres", [str(i) for i in range(10)])
 
     if args.mode == "pretrain_ae":
-        print("=== Pretraining Autoencoder ===")
-        ae = FrameAutoencoder(input_dim=128, latent_dim=64).to(device)
-        optimizer = torch.optim.Adam(ae.parameters(), lr=1e-3)  # AE typically uses higher LR
-        criterion = nn.MSELoss()
-        for epoch in range(args.epochs):
-            loss = train_autoencoder_epoch(ae, train_loader, device, optimizer, criterion)
-            print(f"Epoch {epoch+1}/{args.epochs}, Loss: {loss:.4f}")
-        torch.save(ae.state_dict(), args.ae_path)
-        print(f"Autoencoder saved to {args.ae_path}")
-        return
-
-    if args.mode == "train_transformer":
+        train_autoencoder(args, train_loader, device)
+        
+    elif args.mode == "fit_knn":
+        fit_knn(args, train_loader, val_loader, device)
+    
+    elif args.mode == "train_transformer":
         print("=== Training Transformer Classifier (AE + Transformer) ===")
         ae = FrameAutoencoder(input_dim=128, latent_dim=64).to(device)
         if os.path.exists(args.ae_path):
@@ -65,26 +60,21 @@ def main():
         model = EndToEndMusicTransformer(ae, transformer).to(device)
         optimizer = torch.optim.Adam(model.transformer.parameters(), lr=args.lr)
         criterion = nn.CrossEntropyLoss()
-        utils.train_and_report(model, optimizer, criterion, train_loader, val_loader, test_loader, device, args.epochs, args.save_path, "transformer", class_names)
+        utils.train_and_report(model, optimizer, criterion, train_loader, val_loader, device, args.epochs, args.save_path, "transformer", class_names)
 
     elif args.mode == "train_transformer_attn":
         print("=== Training Transformer + Self-Attention Pooling ===")
         model = TransformerSelfAttention(input_dim=128, d_model=64, n_classes=len(class_names)).to(device)
         optimizer = torch.optim.Adam(model.parameters(), lr=args.lr)
         criterion = nn.CrossEntropyLoss()
-        utils.train_and_report(model, optimizer, criterion, train_loader, val_loader, test_loader, device, args.epochs, args.save_path, "transformer_attn", class_names)
+        utils.train_and_report(model, optimizer, criterion, train_loader, val_loader, device, args.epochs, args.save_path, "transformer_attn", class_names)
 
     elif args.mode == "train_cnn":
         print("=== Training CNN Baseline ===")
         model = CNNBaseline(n_mels=128, n_classes=len(class_names)).to(device)
         optimizer = torch.optim.Adam(model.parameters(), lr=args.lr)
         criterion = nn.CrossEntropyLoss()
-        utils.train_and_report(model, optimizer, criterion, train_loader, val_loader, test_loader, device, args.epochs, args.save_path, "cnn", class_names)
-
-    elif args.mode == "train_knn":
-        print("K-NN mode still delegates to trainer; no curves/confusion here.")
-        from trainers import knn_trainer
-        knn_trainer.train(args, train_loader, val_loader, test_loader, device)
+        utils.train_and_report(model, optimizer, criterion, train_loader, val_loader, device, args.epochs, args.save_path, "cnn", class_names)
 
 if __name__ == "__main__":
     main()
