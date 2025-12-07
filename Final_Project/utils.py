@@ -1,1 +1,89 @@
-# Functions including training, evaluation, plotting, saving/loading models, etc.
+import torch
+from torch import nn
+
+
+def set_seed(seed: int = 42) -> None:
+    torch.manual_seed(seed)
+    torch.cuda.manual_seed_all(seed)
+
+
+def get_device() -> str:
+    return "cuda" if torch.cuda.is_available() else "cpu"
+
+
+def _accuracy_from_logits(logits: torch.Tensor, targets: torch.Tensor) -> tuple[int, int]:
+    preds = logits.argmax(dim=1)
+    correct = (preds == targets).sum().item()
+    total = targets.size(0)
+    return correct, total
+
+
+def train_one_epoch(
+    model: nn.Module,
+    loader: torch.utils.data.DataLoader,
+    optimizer: torch.optim.Optimizer,
+    criterion: nn.Module,
+    device: str,
+) -> tuple[float, float]:
+    model.train()
+    total_loss, total_correct, total = 0.0, 0, 0
+    for xb, yb in loader:
+        xb, yb = xb.to(device), yb.to(device)
+
+        optimizer.zero_grad()
+        logits = model(xb)
+        loss = criterion(logits, yb)
+        loss.backward()
+        optimizer.step()
+
+        total_loss += loss.item() * xb.size(0)
+        correct, count = _accuracy_from_logits(logits, yb)
+        total_correct += correct
+        total += count
+
+    avg_loss = total_loss / total if total else 0.0
+    avg_acc = total_correct / total if total else 0.0
+    return avg_loss, avg_acc
+
+
+@torch.no_grad()
+def evaluate(
+    model: nn.Module,
+    loader: torch.utils.data.DataLoader,
+    criterion: nn.Module,
+    device: str,
+) -> tuple[float, float]:
+    model.eval()
+    total_loss, total_correct, total = 0.0, 0, 0
+    for xb, yb in loader:
+        xb, yb = xb.to(device), yb.to(device)
+        logits = model(xb)
+        loss = criterion(logits, yb)
+
+        total_loss += loss.item() * xb.size(0)
+        correct, count = _accuracy_from_logits(logits, yb)
+        total_correct += correct
+        total += count
+
+    avg_loss = total_loss / total if total else 0.0
+    avg_acc = total_correct / total if total else 0.0
+    return avg_loss, avg_acc
+
+
+def save_checkpoint(path: str, model: nn.Module, optimizer: torch.optim.Optimizer, epoch: int, **extra) -> None:
+    payload = {
+        "epoch": epoch,
+        "model_state": model.state_dict(),
+        "optimizer_state": optimizer.state_dict(),
+    }
+    if extra:
+        payload.update(extra)
+    torch.save(payload, path)
+
+
+def load_checkpoint(path: str, model: nn.Module, optimizer: torch.optim.Optimizer | None = None, map_location=None) -> dict:
+    checkpoint = torch.load(path, map_location=map_location)
+    model.load_state_dict(checkpoint["model_state"])
+    if optimizer and "optimizer_state" in checkpoint:
+        optimizer.load_state_dict(checkpoint["optimizer_state"])
+    return checkpoint
