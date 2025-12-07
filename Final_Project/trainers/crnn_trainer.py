@@ -26,7 +26,7 @@ def train(args, train_loader, val_loader, test_loader, device):
     # Get model hyperparameters from args (with defaults)
     n_mels = getattr(args, 'n_mels', 128)
     n_classes = getattr(args, 'n_classes', 10)
-    lstm_hidden = getattr(args, 'lstm_hidden', 256)
+    lstm_hidden = getattr(args, 'lstm_hidden', 32)  # Reduced from 48
     lstm_layers = getattr(args, 'lstm_layers', 2)
     dropout = getattr(args, 'dropout', 0.3)
     use_gru = getattr(args, 'use_gru', False)
