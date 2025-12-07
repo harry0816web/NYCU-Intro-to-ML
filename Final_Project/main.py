@@ -51,35 +51,6 @@ def main():
         print(f"Autoencoder saved to {args.ae_path}")
         return
 
-    def train_and_report(model, optimizer, criterion, name: str):
-        best_val_acc = 0.0
-        history = {"train_loss": [], "train_acc": [], "val_loss": [], "val_acc": []}
-
-        for epoch in range(args.epochs):
-            train_loss, train_acc = utils.train_one_epoch(model, train_loader, optimizer, criterion, device)
-            val_loss, val_acc = utils.evaluate(model, val_loader, criterion, device)
-            history["train_loss"].append(train_loss)
-            history["train_acc"].append(train_acc)
-            history["val_loss"].append(val_loss)
-            history["val_acc"].append(val_acc)
-            print(f"{name} Epoch {epoch+1}/{args.epochs} | Train Loss: {train_loss:.4f} Acc: {train_acc*100:.2f}% | Val Loss: {val_loss:.4f} Acc: {val_acc*100:.2f}%")
-            if val_acc > best_val_acc:
-                best_val_acc = val_acc
-                utils.save_checkpoint(args.save_path, model, optimizer, epoch, val_acc=val_acc)
-                print(f"  --> New best {name} saved! (Val Acc: {val_acc*100:.2f}%)")
-
-        curves_path = os.path.splitext(args.save_path)[0] + f"_{name}_curves.png"
-        utils.plot_learning_curves(history, curves_path)
-
-        print(f"Loading best {name} model for testing...")
-        utils.load_checkpoint(args.save_path, model)
-        test_loss, test_acc = utils.evaluate(model, test_loader, criterion, device)
-        print(f"{name} Final Test Accuracy: {test_acc*100:.2f}%")
-
-        y_true, y_pred = utils.collect_preds(model, test_loader, device)
-        cm_path = os.path.splitext(args.save_path)[0] + f"_{name}_confusion.png"
-        utils.plot_confusion(y_true, y_pred, class_names, cm_path)
-
     if args.mode == "train_transformer":
         print("=== Training Transformer Classifier (AE + Transformer) ===")
         ae = FrameAutoencoder(input_dim=128, latent_dim=64).to(device)
@@ -94,21 +65,21 @@ def main():
         model = EndToEndMusicTransformer(ae, transformer).to(device)
         optimizer = torch.optim.Adam(model.transformer.parameters(), lr=args.lr)
         criterion = nn.CrossEntropyLoss()
-        train_and_report(model, optimizer, criterion, "transformer")
+        utils.train_and_report(model, optimizer, criterion, train_loader, val_loader, test_loader, device, args.epochs, args.save_path, "transformer", class_names)
 
     elif args.mode == "train_transformer_attn":
         print("=== Training Transformer + Self-Attention Pooling ===")
         model = TransformerSelfAttention(input_dim=128, d_model=64, n_classes=len(class_names)).to(device)
         optimizer = torch.optim.Adam(model.parameters(), lr=args.lr)
         criterion = nn.CrossEntropyLoss()
-        train_and_report(model, optimizer, criterion, "transformer_attn")
+        utils.train_and_report(model, optimizer, criterion, train_loader, val_loader, test_loader, device, args.epochs, args.save_path, "transformer_attn", class_names)
 
     elif args.mode == "train_cnn":
         print("=== Training CNN Baseline ===")
         model = CNNBaseline(n_mels=128, n_classes=len(class_names)).to(device)
         optimizer = torch.optim.Adam(model.parameters(), lr=args.lr)
         criterion = nn.CrossEntropyLoss()
-        train_and_report(model, optimizer, criterion, "cnn")
+        utils.train_and_report(model, optimizer, criterion, train_loader, val_loader, test_loader, device, args.epochs, args.save_path, "cnn", class_names)
 
     elif args.mode == "train_knn":
         print("K-NN mode still delegates to trainer; no curves/confusion here.")

@@ -147,3 +147,52 @@ def plot_learning_curves(history: Dict[str, list], path: str) -> None:
         os.makedirs(os.path.dirname(path), exist_ok=True)
     plt.savefig(path)
     plt.close(fig)
+
+
+def train_and_report(
+    model: nn.Module,
+    optimizer: torch.optim.Optimizer,
+    criterion: nn.Module,
+    train_loader: torch.utils.data.DataLoader,
+    val_loader: torch.utils.data.DataLoader,
+    test_loader: torch.utils.data.DataLoader,
+    device: str,
+    epochs: int,
+    save_path: str,
+    name: str,
+    class_names: Optional[List[str]] = None,
+) -> None:
+    """
+    Generic training loop with history tracking, checkpointing, learning curves, and confusion matrix.
+    Expects model to return logits for CrossEntropyLoss-compatible targets.
+    """
+    if class_names is None:
+        class_names = [str(i) for i in range(10)]
+
+    best_val_acc = 0.0
+    history = {"train_loss": [], "train_acc": [], "val_loss": [], "val_acc": []}
+
+    for epoch in range(epochs):
+        train_loss, train_acc = train_one_epoch(model, train_loader, optimizer, criterion, device)
+        val_loss, val_acc = evaluate(model, val_loader, criterion, device)
+        history["train_loss"].append(train_loss)
+        history["train_acc"].append(train_acc)
+        history["val_loss"].append(val_loss)
+        history["val_acc"].append(val_acc)
+        print(f"{name} Epoch {epoch+1}/{epochs} | Train Loss: {train_loss:.4f} Acc: {train_acc*100:.2f}% | Val Loss: {val_loss:.4f} Acc: {val_acc*100:.2f}%")
+        if val_acc > best_val_acc:
+            best_val_acc = val_acc
+            save_checkpoint(save_path, model, optimizer, epoch, val_acc=val_acc)
+            print(f"  --> New best {name} saved! (Val Acc: {val_acc*100:.2f}%)")
+
+    curves_path = os.path.splitext(save_path)[0] + f"_{name}_curves.png"
+    plot_learning_curves(history, curves_path)
+
+    print(f"Loading best {name} model for testing...")
+    load_checkpoint(save_path, model)
+    test_loss, test_acc = evaluate(model, test_loader, criterion, device)
+    print(f"{name} Final Test Accuracy: {test_acc*100:.2f}%")
+
+    y_true, y_pred = collect_preds(model, test_loader, device)
+    cm_path = os.path.splitext(save_path)[0] + f"_{name}_confusion.png"
+    plot_confusion(y_true, y_pred, class_names, cm_path)
