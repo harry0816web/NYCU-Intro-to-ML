@@ -11,10 +11,11 @@ from models.transformer_attn import TransformerSelfAttention
 from models.cnn import CNNBaseline
 from models.crnn import CRNN
 from trainers.ae_trainer import train_autoencoder_epoch
+import trainers.rf_trainer as rf_trainer
 
 def main():
     parser = argparse.ArgumentParser(description="Music Genre Classification")
-    parser.add_argument("--mode", type=str, required=True, choices=["pretrain_ae", "train_transformer", "train_knn", "train_transformer_attn", "train_cnn", "train_crnn"], help="Mode: pretrain_ae, train_transformer, train_knn, train_transformer_attn, train_cnn, or train_crnn")
+    parser.add_argument("--mode", type=str, required=True, choices=["pretrain_ae", "train_transformer", "train_knn", "train_transformer_attn", "train_cnn", "train_crnn","train_rf"], help="Mode: pretrain_ae, train_transformer, train_knn, train_transformer_attn, train_cnn, or train_crnn")
     parser.add_argument("--data_root", type=str, default='./data/Data/genres_original', help="Path to dataset")
     parser.add_argument("--batch_size", type=int, default=32, help="Batch size")
     parser.add_argument("--epochs", type=int, default=20, help="Number of epochs")
@@ -87,6 +88,14 @@ def main():
         print("K-NN mode still delegates to trainer; no curves/confusion here.")
         from trainers import knn_trainer
         knn_trainer.train(args, train_loader, val_loader, test_loader, device)
-
+    elif args.mode == "train_rf":
+        # For RF, we need to use the CSV dataset
+        # We override the loader creation here because it uses a different dataset class
+        train_loader, val_loader = get_dataloaders(
+            args.data_root, 
+            dataset_cls=rf_trainer.GTZANFeaturesDataset, 
+            batch_size=args.batch_size
+        )
+        rf_trainer.train(args, train_loader, val_loader, device)
 if __name__ == "__main__":
     main()
