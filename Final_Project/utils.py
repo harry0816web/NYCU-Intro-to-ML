@@ -1,6 +1,11 @@
+import os
+from typing import Optional, Tuple, Dict, List
+
+import matplotlib.pyplot as plt
+import numpy as np
 import torch
+from sklearn.metrics import confusion_matrix, ConfusionMatrixDisplay
 from torch import nn
-from typing import Optional, Tuple
 
 
 def set_seed(seed: int = 42) -> None:
@@ -93,3 +98,52 @@ def load_checkpoint(path: str, model: nn.Module, optimizer: Optional[torch.optim
     if optimizer and "optimizer_state" in checkpoint:
         optimizer.load_state_dict(checkpoint["optimizer_state"])
     return checkpoint
+
+
+@torch.no_grad()
+def collect_preds(
+    model: nn.Module,
+    loader: torch.utils.data.DataLoader,
+    device: str,
+) -> Tuple[np.ndarray, np.ndarray]:
+    model.eval()
+    all_preds: List[int] = []
+    all_targets: List[int] = []
+    for xb, yb in loader:
+        xb = xb.to(device)
+        logits = model(xb)
+        preds = logits.argmax(dim=1).cpu().numpy()
+        all_preds.append(preds)
+        all_targets.append(yb.numpy())
+    return np.concatenate(all_targets), np.concatenate(all_preds)
+
+
+def plot_confusion(y_true: np.ndarray, y_pred: np.ndarray, class_names: List[str], path: str) -> None:
+    cm = confusion_matrix(y_true, y_pred, labels=range(len(class_names)))
+    disp = ConfusionMatrixDisplay(confusion_matrix=cm, display_labels=class_names)
+    fig, ax = plt.subplots(figsize=(8, 6))
+    disp.plot(ax=ax, xticks_rotation=45, cmap="Blues", colorbar=False)
+    plt.tight_layout()
+    if os.path.dirname(path):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+    plt.savefig(path)
+    plt.close(fig)
+
+
+def plot_learning_curves(history: Dict[str, list], path: str) -> None:
+    fig, ax = plt.subplots(1, 2, figsize=(10, 4))
+    ax[0].plot(history.get("train_loss", []), label="train")
+    ax[0].plot(history.get("val_loss", []), label="val")
+    ax[0].set_title("Loss")
+    ax[0].legend()
+    ax[1].plot(history.get("train_acc", []), label="train")
+    ax[1].plot(history.get("val_acc", []), label="val")
+    ax[1].set_title("Accuracy")
+    ax[1].legend()
+    for a in ax:
+        a.set_xlabel("Epoch")
+    plt.tight_layout()
+    if os.path.dirname(path):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+    plt.savefig(path)
+    plt.close(fig)
