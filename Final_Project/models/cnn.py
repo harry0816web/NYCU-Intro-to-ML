@@ -29,8 +29,8 @@ class CNNBaseline(nn.Module):
             nn.MaxPool2d(2),
             nn.Dropout(0.3),
 
-            nn.Conv2d(64, 128, kernel_size=3, padding=1),
-            nn.BatchNorm2d(128),
+            nn.Conv2d(64, 192, kernel_size=3, padding=1),
+            nn.BatchNorm2d(192),
             nn.ReLU(inplace=True),
             nn.MaxPool2d(2),
             nn.Dropout(0.3),
@@ -38,10 +38,10 @@ class CNNBaseline(nn.Module):
         self.classifier = nn.Sequential(
             nn.AdaptiveAvgPool2d((1, 1)),
             nn.Flatten(),
-            nn.Linear(128, 64),
+            nn.Linear(192, 128),
             nn.ReLU(inplace=True),
             nn.Dropout(0.4),
-            nn.Linear(64, n_classes),
+            nn.Linear(128, n_classes),
         )
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
