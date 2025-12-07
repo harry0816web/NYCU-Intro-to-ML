@@ -10,7 +10,7 @@ from models.transformer import MusicTransformerClassifier, EndToEndMusicTransfor
 from models.transformer_attn import TransformerSelfAttention
 from models.cnn import CNNBaseline
 from trainers.ae_trainer import train_autoencoder
-from trainers.knn_trainer import fit_knn
+from trainers.knn_fitter import fit_knn
 
 def main():
     parser = argparse.ArgumentParser(description="Music Genre Classification")
