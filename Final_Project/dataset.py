@@ -125,7 +125,7 @@ def download_gtzan_if_missing(download_path='./data'):
     except Exception as e:
         print(f"❌ Download failed: {e}")
 
-def get_dataloaders(root_dir, dataset_cls=GTZANMelDataset, collate_fn=mel_collate_fn, batch_size=32, split_ratio=(0.8, 0.1, 0.1), **dataset_kwargs):
+def get_dataloaders(root_dir, dataset_cls=GTZANMelDataset, collate_fn=mel_collate_fn, batch_size=32, split_ratio=(0.9, 0.1), **dataset_kwargs):
     # Check if we need to download based on root_dir parent
     # Assuming root_dir is like .../Data/genres_original
     # We can try to infer the download path or just rely on the user calling download separately.
@@ -146,19 +146,13 @@ def get_dataloaders(root_dir, dataset_cls=GTZANMelDataset, collate_fn=mel_collat
     
     total_size = len(dataset)
     train_size = int(total_size * split_ratio[0])
-    val_size = int(total_size * split_ratio[1])
-    test_size = total_size - train_size - val_size
-    
-    # Handle rounding errors
-    if train_size + val_size + test_size != total_size:
-        train_size = total_size - val_size - test_size
+    val_size = len(dataset) - train_size
 
-    train_set, val_set, test_set = random_split(
-        dataset, [train_size, val_size, test_size]
+    train_set, val_set = random_split(
+        dataset, [train_size, val_size]
     )
     
     train_loader = DataLoader(train_set, batch_size=batch_size, shuffle=True, collate_fn=collate_fn)
     val_loader = DataLoader(val_set, batch_size=batch_size, shuffle=False, collate_fn=collate_fn)
-    test_loader = DataLoader(test_set, batch_size=batch_size, shuffle=False, collate_fn=collate_fn)
     
-    return train_loader, val_loader, test_loader
+    return train_loader, val_loader

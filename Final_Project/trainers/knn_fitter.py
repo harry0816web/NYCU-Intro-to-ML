@@ -6,31 +6,32 @@ from sklearn.metrics import accuracy_score
 from tqdm import tqdm
 from models.ae import FrameAutoencoder
 
-def extract_features(loader, ae_model, device):
+def generate_embeddings(loader, ae_model, device):
     ae_model.eval()
-    features = []
+    embeddings = []
     labels_list = []
     
     with torch.no_grad():
-        for batch, labels in tqdm(loader, desc="Extracting Features"):
+        for batch, labels in tqdm(loader, desc="Generating Embeddings"):
+            # FIX: Reshape dimensions to match what the AE expects
             batch = batch.to(device)
+            
             # batch: [B, T, F]
             B, T, F = batch.shape
             x_flat = batch.reshape(B*T, F)
             z_flat = ae_model.encode(x_flat)
-            z_seq = z_flat.reshape(B, T, -1) # [B, T, latent_dim]
+            z_seq = z_flat.reshape(B, T, -1) 
             
-            # Pooling strategy: Mean pooling over time
-            # You can also try Max pooling or just flattening if T is fixed and small
-            z_pooled = z_seq.mean(dim=1) # [B, latent_dim]
+            z_pooled = z_seq.mean(dim=1) 
             
-            features.append(z_pooled.cpu().numpy())
+            embeddings.append(z_pooled.cpu().numpy())
             labels_list.append(labels.numpy())
             
-    return np.concatenate(features), np.concatenate(labels_list)
+    return np.concatenate(embeddings), np.concatenate(labels_list)
 
-def train(args, train_loader, val_loader, test_loader, device):
+def fit_knn(args, train_loader, val_loader, device):
     print("=== Training K-NN Classifier ===")
+    
     ae = FrameAutoencoder(input_dim=128, latent_dim=64).to(device)
     if os.path.exists(args.ae_path):
         ae.load_state_dict(torch.load(args.ae_path, map_location=device))
@@ -39,12 +40,11 @@ def train(args, train_loader, val_loader, test_loader, device):
         print("Error: Pretrained AE weights not found. Please run --mode pretrain_ae first.")
         return
 
-    print("Extracting features...")
-    X_train, y_train = extract_features(train_loader, ae, device)
-    X_val, y_val = extract_features(val_loader, ae, device)
-    X_test, y_test = extract_features(test_loader, ae, device)
+    print("Generating embeddings first...")
+    X_train, y_train = generate_embeddings(train_loader, ae, device)
+    X_val, y_val = generate_embeddings(val_loader, ae, device)
     
-    print(f"Features extracted. Train shape: {X_train.shape}")
+    print(f"Embeddings generated. Train shape: {X_train.shape}")
     
     # Combine Train and Val for K-NN (optional, but usually good for non-DL models)
     # Or just use Train to fit and Val to tune K
@@ -56,5 +56,3 @@ def train(args, train_loader, val_loader, test_loader, device):
     val_acc = accuracy_score(y_val, knn.predict(X_val))
     print(f"Validation Accuracy: {val_acc*100:.2f}%")
     
-    test_acc = accuracy_score(y_test, knn.predict(X_test))
-    print(f"Test Accuracy: {test_acc*100:.2f}%")
