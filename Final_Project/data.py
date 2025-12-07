@@ -95,26 +95,40 @@ class GTZANKaggle(Dataset):
         
         return signal, label
 
-def get_kaggle_loader(batch_size=32):
+def get_kaggle_loader(batch_size=32, val_ratio=0.2):
+    """
+    Build DataLoaders for train/validation with a configurable split ratio.
+
+    Args:
+        batch_size (int): batch size for both loaders.
+        val_ratio (float): fraction of the dataset to use for validation (0 < val_ratio < 1).
+    Returns:
+        (train_loader, val_loader): DataLoaders for training and validation.
+    """
+    if not 0.0 < val_ratio < 1.0:
+        raise ValueError("val_ratio must be between 0 and 1 (exclusive)")
+
     # Ensure data is there before trying to load
     download_gtzan_if_missing()
     
     dataset = GTZANKaggle()
     
-    # Simple split
-    train_size = int(0.8 * len(dataset))
-    test_size = len(dataset) - train_size
-    train_set, test_set = random_split(dataset, [train_size, test_size])
+    # Train/validation split
+    val_size = int(val_ratio * len(dataset))
+    train_size = len(dataset) - val_size
+    train_set, val_set = random_split(dataset, [train_size, val_size])
     
     # num_workers=2 speeds up data loading on Linux/WSL significantly
-    return DataLoader(train_set, batch_size=batch_size, shuffle=True, num_workers=2)
+    train_loader = DataLoader(train_set, batch_size=batch_size, shuffle=True, num_workers=2)
+    val_loader = DataLoader(val_set, batch_size=batch_size, shuffle=False, num_workers=2)
+    return train_loader, val_loader
 
 if __name__ == "__main__":
     # Test the pipeline
-    loader = get_kaggle_loader()
-    print(f"Loader created with {len(loader.dataset)} training samples.")
+    train_loader, val_loader = get_kaggle_loader()
+    print(f"Train loader: {len(train_loader.dataset)} samples | Val loader: {len(val_loader.dataset)} samples")
     
     # Check one batch
-    X, y = next(iter(loader))
+    X, y = next(iter(train_loader))
     print(f"Input Shape: {X.shape}") # Should be [32, 1, 661500]
     print(f"Labels: {y}")
