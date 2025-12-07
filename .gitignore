@@ -3,4 +3,4 @@ Hw3/dengue*
 Final_Project/data/
 **/__pycache__/
 *.pyc
-best_model.pth
+*.pth

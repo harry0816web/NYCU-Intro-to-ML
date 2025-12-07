@@ -216,3 +216,7 @@ if __name__ == "__main__":
     from models.cnn import CNNBaseline
     cnn = CNNBaseline(n_mels=128, n_classes=10)
     print(f"CNN parameters: {count_parameters(cnn)}")
+    
+    from models.crnn import CRNN
+    crnn = CRNN(n_mels=128, n_classes=10)
+    print(f"CRNN parameters: {count_parameters(crnn)}")

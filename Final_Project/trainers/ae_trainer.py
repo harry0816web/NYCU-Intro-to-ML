@@ -4,7 +4,7 @@ import torch.optim as optim
 import os
 import numpy as np
 from sklearn.neighbors import KNeighborsClassifier
-from sklearn.metrics import accuracy_score, confusion_matrix
+from sklearn.metrics import accuracy_score, confusion_matrix, f1_score
 import matplotlib.pyplot as plt
 from tqdm import tqdm
 import seaborn as sns
@@ -112,7 +112,8 @@ def measure_latent_quality(model, train_loader, val_loader, device, k=5):
     
     y_pred = knn.predict(X_val)
     val_acc = accuracy_score(y_val, y_pred)
-    return val_acc, y_val, y_pred
+    f1 = f1_score(y_val, y_pred, average='weighted')
+    return val_acc, f1, y_val, y_pred
 
 # main training function
 def train_autoencoder(args, train_loader, val_loader, device):
@@ -121,7 +122,7 @@ def train_autoencoder(args, train_loader, val_loader, device):
     optimizer = optim.Adam(ae.parameters(), lr=1e-3)
     criterion = nn.MSELoss()
     
-    history = {"train_loss": [], "val_loss": [], "val_acc": []}
+    history = {"train_loss": [], "val_loss": [], "val_acc": [], "val_f1": []}
     best_val_acc = 0.0
     
     # We need class names for the confusion matrix
@@ -138,13 +139,14 @@ def train_autoencoder(args, train_loader, val_loader, device):
         
         # C. Validation (Classification Check)
         # We perform the check to get current accuracy
-        current_acc, _, _ = measure_latent_quality(ae, train_loader, val_loader, device, k=args.n_neighbors)
+        current_acc, current_f1, _, _ = measure_latent_quality(ae, train_loader, val_loader, device, k=args.n_neighbors)
         
         history["train_loss"].append(train_loss)
         history["val_loss"].append(val_loss)
         history["val_acc"].append(current_acc)
+        history["val_f1"].append(current_f1)
         
-        print(f"Epoch {epoch+1}/{args.epochs} | Recon Loss: {val_loss:.4f} | 🧠 k-NN Acc: {current_acc*100:.2f}%")
+        print(f"Epoch {epoch+1}/{args.epochs} | Recon Loss: {val_loss:.4f} | 🧠 k-NN Acc: {current_acc*100:.2f}% | 🧠 k-NN F1: {current_f1*100:.2f}%")
         
         # Save Best Model based on Accuracy
         if current_acc > best_val_acc:
@@ -166,7 +168,7 @@ def train_autoencoder(args, train_loader, val_loader, device):
     ae.load_state_dict(torch.load(args.ae_path)) # Reload best weights
     
     # Get predictions one last time
-    _, y_true, y_pred = measure_latent_quality(ae, train_loader, val_loader, device, k=args.n_neighbors)
+    _, _, y_true, y_pred = measure_latent_quality(ae, train_loader, val_loader, device, k=args.n_neighbors)
     
     plot_confusion_matrix_heatmap(y_true, y_pred, class_names, base_name + "_confusion.png")
     
