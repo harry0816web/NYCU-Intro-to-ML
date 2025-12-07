@@ -190,3 +190,29 @@ def train_and_report(
     y_true, y_pred = collect_preds(model, val_loader, device)
     cm_path = os.path.splitext(save_path)[0] + f"_{name}_confusion.png"
     plot_confusion(y_true, y_pred, class_names, cm_path)
+
+def count_parameters(model: nn.Module):
+    """
+    Counts the total number of trainable parameters in a model.
+    """
+    return sum(p.numel() for p in model.parameters() if p.requires_grad)
+
+if __name__ == "__main__":
+    # count everyone
+    from models.ae import FrameAutoencoder
+    ae = FrameAutoencoder(input_dim=128, latent_dim=64)
+    print(f"AE parameters: {count_parameters(ae)}")
+
+    from models.transformer import MusicTransformerClassifier, EndToEndMusicTransformer
+    transformer = MusicTransformerClassifier(latent_dim=64, n_classes=10)
+    print(f"Transformer parameters: {count_parameters(transformer)}")
+    end2end = EndToEndMusicTransformer(ae, transformer)
+    print(f"End-to-End parameters: {count_parameters(end2end)}")
+
+    from models.transformer_attn import TransformerSelfAttention
+    transformer_attn = TransformerSelfAttention(input_dim=128, d_model=64, n_classes=10)
+    print(f"Transformer + Attn parameters: {count_parameters(transformer_attn)}")
+
+    from models.cnn import CNNBaseline
+    cnn = CNNBaseline(n_mels=128, n_classes=10)
+    print(f"CNN parameters: {count_parameters(cnn)}")

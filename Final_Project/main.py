@@ -10,11 +10,10 @@ from models.transformer import MusicTransformerClassifier, EndToEndMusicTransfor
 from models.transformer_attn import TransformerSelfAttention
 from models.cnn import CNNBaseline
 from trainers.ae_trainer import train_autoencoder
-from trainers.knn_fitter import fit_knn
 
 def main():
     parser = argparse.ArgumentParser(description="Music Genre Classification")
-    parser.add_argument("--mode", type=str, required=True, choices=["pretrain_ae", "train_transformer", "fit_knn", "train_transformer_attn", "train_cnn"], help="Mode: pretrain_ae, train_transformer, fit_knn, train_transformer_attn, or train_cnn")
+    parser.add_argument("--mode", type=str, required=True, choices=["train_ae_with_knn", "train_transformer", "train_transformer_attn", "train_cnn"], help="Mode: train_ae_with_knn, train_transformer, train_transformer_attn, or train_cnn")
     parser.add_argument("--data_root", type=str, default='./data/Data/genres_original', help="Path to dataset")
     parser.add_argument("--batch_size", type=int, default=32, help="Batch size")
     parser.add_argument("--epochs", type=int, default=20, help="Number of epochs")
@@ -40,11 +39,8 @@ def main():
     base_dataset = getattr(train_loader.dataset, "dataset", train_loader.dataset)
     class_names = getattr(base_dataset, "genres", [str(i) for i in range(10)])
 
-    if args.mode == "pretrain_ae":
-        train_autoencoder(args, train_loader, device)
-        
-    elif args.mode == "fit_knn":
-        fit_knn(args, train_loader, val_loader, device)
+    if args.mode == "train_ae_with_knn":
+        train_autoencoder(args, train_loader, val_loader, device)
     
     elif args.mode == "train_transformer":
         print("=== Training Transformer Classifier (AE + Transformer) ===")
